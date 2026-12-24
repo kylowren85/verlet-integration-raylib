@@ -1,4 +1,5 @@
 .vscode/
+.xmake/
 build/
 build.ps1
 run.ps1
