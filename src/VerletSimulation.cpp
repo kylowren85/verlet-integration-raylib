@@ -2,7 +2,6 @@
 #include "VerletPhysics.h"
 #include "raylib.h"
 #include "raymath.h"
-#include <cstdlib>
 
 // Generates a non-overlapping random spawn point, then adds a particle.
 void VerletSimulation::spawn_particle()
@@ -14,7 +13,7 @@ void VerletSimulation::spawn_particle()
     {
         spawn_point = generate_spawn_point(GetScreenWidth() - 40, GetScreenHeight() - 40);
         overlap = false;
-        for (auto& other_obj : verlet_objects_)
+        for (auto &other_obj : verlet_objects_)
         {
             Vector2 to_obj = Vector2Subtract(spawn_point, other_obj.current_position);
             float dist = Vector2Length(to_obj);
@@ -27,7 +26,7 @@ void VerletSimulation::spawn_particle()
     }
     // Create the particle with its default values.
     obj.acceleration = {0.0, 0.0};
-    obj.radius = (float)(rand() % 10 + 5);
+    obj.radius = generate_radius();
     obj.current_position = spawn_point;
     obj.old_position = obj.current_position;
     obj.color = generate_color();
@@ -38,11 +37,18 @@ void VerletSimulation::spawn_particle()
 // Updates every particle and resolves collisions.
 void VerletSimulation::update(float dt)
 {
-    for (auto& obj : verlet_objects_)
+    for (auto &obj : verlet_objects_)
     {
         apply_gravity(obj);
         update_position(obj, dt); // Update the particle's position.
-        apply_window_constraints(obj);
+        if (is_circular_constraint_enabled_)
+        {
+            apply_circular_constraint(obj); // Apply circular constraint if enabled.
+        }
+        else
+        {
+            apply_window_constraints(obj); // Apply window constraints if circular constraint is disabled.
+        }
     }
     solve_collisions(verlet_objects_);
 }
@@ -64,7 +70,36 @@ void VerletSimulation::run()
         {
             spawn_particle(); // Spawn a particle when Space is pressed.
             // update(GetFrameTime());
-        };
+        }
+        else if (IsKeyDown(KEY_RIGHT))
+        {
+            spawn_particle();
+        }
+        else if (IsKeyDown(KEY_LEFT))
+        {
+            if (!verlet_objects_.empty())
+            {
+                verlet_objects_.pop_back(); // Remove the last particle when Left Arrow is pressed.
+                particle_count_--;
+            }
+        }
+        // apply a circular force tangential to the circular constraint centre, to the last added particle only if circular constraint is enabled, with enough force power to make the entire simulation move when opposing the particle.
+        else if (IsKeyDown(KEY_UP))
+        {
+            if (is_circular_constraint_enabled_ && !verlet_objects_.empty())
+            {
+                VerletObject &last_obj = verlet_objects_.back();
+                const Vector2 position = {800, 450}; // Circular constraint's center
+                const Vector2 to_obj = Vector2Subtract(last_obj.current_position, position);
+                const float dist = Vector2Length(to_obj);
+                if (dist < 400.0f) // Only apply force if the particle is within the circular constraint
+                {
+                    const Vector2 n = Vector2Normalize(to_obj);
+                    const Vector2 tangential_force = {-n.y * 1000000.0f, n.x * 1000000.0f}; // Tangential force vector
+                    accelerate(last_obj, tangential_force);                                 // Apply the tangential force to the last particle
+                }
+            }
+        }
 
         BeginDrawing();
 
@@ -79,15 +114,24 @@ void VerletSimulation::run()
 
         DrawText(TextFormat("FPS: %i", GetFPS()), 10, 10, 20, ACOLOR);
         DrawText(TextFormat("Particles: %i", particle_count_), 10, 30, 20, ACOLOR);
+        if (is_circular_constraint_enabled_)
+        {
+            DrawText(TextFormat("Tangential Force Applied?: %s", IsKeyDown(KEY_UP) ? "Yes" : "No"), 10, 50, 20, ACOLOR);
+        }
 
-        for (auto& obj : verlet_objects_)
+        if (is_circular_constraint_enabled_)
+        {
+            DrawCircleLines(800, 450, 400, ColorFromHSV(0.0, 0.0, 0.2)); // Draw the circular constraint
+        }
+
+        for (auto &obj : verlet_objects_)
         {
             draw_object(obj);
         }
 
         EndDrawing();
 
-        if (GetFPS() > 60)
+        if (particle_count_ < 100)
         {
             spawn_particle();
         }
@@ -108,7 +152,7 @@ void VerletSimulation::initialize_particles()
         {
             spawn_point = generate_spawn_point(GetScreenWidth() - 40, GetScreenHeight() - 40);
             overlap = false;
-            for (auto& other_obj : verlet_objects_)
+            for (auto &other_obj : verlet_objects_)
             {
                 Vector2 to_obj = Vector2Subtract(spawn_point, other_obj.current_position);
                 float dist = Vector2Length(to_obj);
@@ -120,7 +164,7 @@ void VerletSimulation::initialize_particles()
             }
         }
         obj.acceleration = {0.0, 0.0};
-        obj.radius = (float)(rand() % 10 + 5);
+        obj.radius = generate_radius();
         obj.current_position = spawn_point;
         obj.old_position = obj.current_position;
         obj.color = generate_color();
