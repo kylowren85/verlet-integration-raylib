@@ -63,6 +63,8 @@ void VerletSimulation::run()
     // non-overlapping spawn logic as spawn_particle.
     initialize_particles();
 
+    double physics_ms = 0.0;
+
     // WindowShouldClose() allows raylib to handle the window-closing sequence.
     while (!WindowShouldClose())
     {
@@ -107,10 +109,18 @@ void VerletSimulation::run()
 
         // Ten physics substeps per frame improve simulation accuracy.
         // More substeps increase accuracy but reduce speed.
+        // for (int i = 0; i < 10; i++)
+        // {
+        //     update(GetFrameTime() / 10);
+        // }
+
+        const double start_time = GetTime();
+        const float substep_dt = GetFrameTime() / 10.0f;
         for (int i = 0; i < 10; i++)
         {
-            update(GetFrameTime() / 10);
+            update(substep_dt);
         }
+        physics_ms = (GetTime() - start_time) * 1000.0; // Calculate the time taken for physics updates in milliseconds.
 
         DrawText(TextFormat("FPS: %i", GetFPS()), 10, 10, 20, ACOLOR);
         DrawText(TextFormat("Particles: %i", particle_count_), 10, 30, 20, ACOLOR);
@@ -118,6 +128,7 @@ void VerletSimulation::run()
         {
             DrawText(TextFormat("Tangential Force Applied?: %s", IsKeyDown(KEY_UP) ? "Yes" : "No"), 10, 50, 20, ACOLOR);
         }
+        DrawText(TextFormat("Physics Time: %.2f ms", physics_ms), 10, 70, 20, ACOLOR);
 
         if (is_circular_constraint_enabled_)
         {
@@ -131,7 +142,7 @@ void VerletSimulation::run()
 
         EndDrawing();
 
-        if (particle_count_ < 100)
+        if (particle_count_ < 2500)
         {
             spawn_particle();
         }

@@ -1,11 +1,14 @@
 #include "VerletPhysics.h"
 #include "raymath.h"
 #include <cstdlib>
+#include <cmath>
+#include <algorithm>
+#include <unordered_map>
 
 // Global flags for simulation configuration. Referenced in SimulationConfig.h and VerletSimulation.h.
 bool is_circular_constraint_enabled_ = true;
-bool is_random_radius_enabled_ = false;
-bool is_random_color_enabled_ = false;
+bool is_random_radius_enabled_ = true;
+bool is_random_color_enabled_ = true;
 
 const Vector2 gravity = {0.0, 981.0};
 
@@ -104,24 +107,130 @@ void apply_window_constraints(VerletObject &obj)
     }
 }
 
+namespace
+{
+    struct Cell
+    {
+        int x;
+        int y;
+        bool operator==(const Cell &other) const
+        {
+            return x == other.x && y == other.y;
+        }
+    };
+    struct CellHash
+    {
+        size_t operator()(const Cell &cell) const
+        {
+            const size_t hash_x = std::hash<int>()(cell.x);
+            const size_t hash_y = std::hash<int>()(cell.y);
+            return hash_x ^ (hash_y + static_cast<size_t>(0x9e3779b9) + (hash_x << 6) + (hash_x >> 2));
+        }
+    };
+    Cell get_cel(Vector2 position, float cell_size)
+    {
+        return {static_cast<int>(position.x / cell_size), static_cast<int>(position.y / cell_size)};
+    };
+
+    void resolve_collision(
+        VerletObject &a,
+        VerletObject &b,
+        size_t index_a,
+        size_t index_b)
+    {
+        const float dx = a.current_position.x - b.current_position.x;
+        const float dy = a.current_position.y - b.current_position.y;
+        const float minimum_distance = a.radius + b.radius;
+        const float distance_squared = dx * dx + dy * dy;
+
+        if (distance_squared >= minimum_distance * minimum_distance)
+        {
+            return;
+        }
+        Vector2 normal;
+        float distance = 0.0f;
+
+        if (distance_squared > 0.00000001f)
+        {
+            distance = std::sqrt(distance_squared);
+            normal = {dx / distance, dy / distance};
+        }
+        else
+        {
+            // Pick a deterministic direction when both centers are identical.
+            normal = ((index_a + index_b) % 2 == 0)
+                         ? Vector2{1.0f, 0.0f}
+                         : Vector2{0.0f, 1.0f};
+        }
+
+        const float overlap = minimum_distance - distance;
+        const Vector2 correction = Vector2Scale(normal, overlap * 0.5f);
+
+        a.current_position = Vector2Add(a.current_position, correction);
+        b.current_position = Vector2Subtract(b.current_position, correction);
+    }
+}
+
 void solve_collisions(std::vector<VerletObject> &verlet_objects)
 {
-    const size_t object_count = verlet_objects.size();
-    auto &object_container = verlet_objects;
-    for (uint32_t i = 0; i < object_count; i++)
+    if (verlet_objects.size() < 2)
     {
-        VerletObject &obj = object_container[i];
-        for (uint32_t j = i + 1; j < object_count; j++)
+        return; // No collisions possible with fewer than 2 objects.
+    }
+    float maximum_radius = 0.0f;
+    for (const VerletObject &obj : verlet_objects)
+    {
+        maximum_radius = std::max(maximum_radius, obj.radius);
+    }
+    const float cell_size = std::max(2.0f * maximum_radius, 1.0f); // Ensure cell size is at least 1.0 to avoid division by zero.
+
+    using Grid = std::unordered_map<Cell, std::vector<size_t>, CellHash>;
+    Grid grid;
+    grid.reserve(verlet_objects.size() * 2);
+    std::vector<Cell> particle_cells(verlet_objects.size());
+
+    constexpr int solver_iterations = 1;
+
+    for (int iteration = 0; iteration < solver_iterations; ++iteration)
+    {
+        grid.clear();
+        for (size_t i = 0; i < verlet_objects.size(); ++i)
         {
-            VerletObject &other_obj = object_container[j];
-            Vector2 collision_axis = Vector2Subtract(obj.current_position, other_obj.current_position);
-            float dist = Vector2Length(collision_axis);
-            if (dist < (obj.radius + other_obj.radius))
+            const Cell cell = get_cel(verlet_objects[i].current_position, cell_size);
+            particle_cells[i] = cell;
+            grid[cell].push_back(i);
+        }
+        for (size_t i = 0; i < verlet_objects.size(); ++i)
+        {
+            // Use the cell recorded when the grid was built. During this
+            // pass, earlier collision corrections may move the particle.
+            const Cell home = particle_cells[i];
+
+            for (int offset_y = -1; offset_y <= 1; ++offset_y)
             {
-                Vector2 n = Vector2Normalize(collision_axis);
-                float delta = (obj.radius + other_obj.radius) - dist;
-                obj.current_position = Vector2Add(obj.current_position, Vector2Scale(n, delta / 2));
-                other_obj.current_position = Vector2Subtract(other_obj.current_position, Vector2Scale(n, delta / 2));
+                for (int offset_x = -1; offset_x <= 1; ++offset_x)
+                {
+                    const Cell neighbor{
+                        home.x + offset_x,
+                        home.y + offset_y};
+
+                    const auto found = grid.find(neighbor);
+                    if (found == grid.end())
+                    {
+                        continue;
+                    }
+
+                    for (const size_t j : found->second)
+                    {
+                        // Each pair is handled once, not twice.
+                        if (j <= i)
+                        {
+                            continue;
+                        }
+
+                        resolve_collision(verlet_objects[i], verlet_objects[j], i, j);
+                    }
+                }
             }
         }
     }
