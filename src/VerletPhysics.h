@@ -30,6 +30,6 @@ void apply_circular_constraint(VerletObject &obj);
 // Constrains a particle to remain inside the window.
 void apply_window_constraints(VerletObject &obj);
 
-// Resolves particle collisions with an O(n^2) brute-force pairwise algorithm.
+// Resolves particle collisions with a grid based spatial partitioning algorithm.
 // Overlapping particles are moved apart along the axis between their centers.
 void solve_collisions(std::vector<VerletObject> &verlet_objects);

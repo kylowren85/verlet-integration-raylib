@@ -142,7 +142,7 @@ void VerletSimulation::run()
 
         EndDrawing();
 
-        if (particle_count_ < 2500)
+        if (particle_count_ < 500)
         {
             spawn_particle();
         }

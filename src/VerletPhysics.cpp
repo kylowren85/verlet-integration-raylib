@@ -6,7 +6,7 @@
 #include <unordered_map>
 
 // Global flags for simulation configuration. Referenced in SimulationConfig.h and VerletSimulation.h.
-bool is_circular_constraint_enabled_ = true;
+bool is_circular_constraint_enabled_ = false;
 bool is_random_radius_enabled_ = true;
 bool is_random_color_enabled_ = true;
 
@@ -127,7 +127,7 @@ namespace
             return hash_x ^ (hash_y + static_cast<size_t>(0x9e3779b9) + (hash_x << 6) + (hash_x >> 2));
         }
     };
-    Cell get_cel(Vector2 position, float cell_size)
+    Cell get_cell(Vector2 position, float cell_size)
     {
         return {static_cast<int>(position.x / cell_size), static_cast<int>(position.y / cell_size)};
     };
@@ -185,20 +185,38 @@ void solve_collisions(std::vector<VerletObject> &verlet_objects)
     const float cell_size = std::max(2.0f * maximum_radius, 1.0f); // Ensure cell size is at least 1.0 to avoid division by zero.
 
     using Grid = std::unordered_map<Cell, std::vector<size_t>, CellHash>;
-    Grid grid;
-    grid.reserve(verlet_objects.size() * 2);
-    std::vector<Cell> particle_cells(verlet_objects.size());
+
+    // This simulation calls the solver on one thread, so retain its workspace
+    // between calls instead of rebuilding it for every physics substep.
+    static Grid grid;
+    static std::vector<Cell> active_cells;
+    static std::vector<Cell> particle_cells;
+
+    particle_cells.resize(verlet_objects.size());
 
     constexpr int solver_iterations = 1;
 
     for (int iteration = 0; iteration < solver_iterations; ++iteration)
     {
-        grid.clear();
+        for (Cell &cell : active_cells)
+        {
+            grid.find(cell)->second.clear();
+        }
+        active_cells.clear();
         for (size_t i = 0; i < verlet_objects.size(); ++i)
         {
-            const Cell cell = get_cel(verlet_objects[i].current_position, cell_size);
+            const Cell cell = get_cell(verlet_objects[i].current_position, cell_size);
             particle_cells[i] = cell;
-            grid[cell].push_back(i);
+            auto bucket = grid.find(cell);
+            if (bucket == grid.end())
+            {
+                bucket = grid.emplace(cell, std::vector<size_t>{}).first;
+            }
+            if (bucket->second.empty())
+            {
+                active_cells.push_back(cell);
+            }
+            bucket->second.push_back(i);
         }
         for (size_t i = 0; i < verlet_objects.size(); ++i)
         {

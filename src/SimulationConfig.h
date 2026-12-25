@@ -7,7 +7,7 @@
 #define BCOLOR {0x11, 0x11, 0x11, 0xFF}      // Background color
 #define FCOLOR RAYWHITE                      // Foreground color: raylib's slightly gray white
 #define WATER_COLOR {0x4D, 0xC3, 0xFF, 0xFF} // Water color with a semi-transparent blue tint
-#define PARTICLE_RADIUS 5                    // Particle radius
+#define PARTICLE_RADIUS 10                   // Particle radius
 
 extern bool is_circular_constraint_enabled_; // Flag to enable/disable circular constraint
 extern bool is_random_radius_enabled_;       // Flag to enable/disable random radius generation
